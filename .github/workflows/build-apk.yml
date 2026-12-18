@@ -1,0 +1,135 @@
+
+name: Build Hello World APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Hello-World.zip'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract HTML
+        run: |
+          unzip Hello-World.zip -d source
+          mkdir -p project/HelloWorld/app/src/main/assets
+          cp source/Hello-World/index.html project/HelloWorld/app/src/main/assets/index.html
+
+      - name: Create Android project
+        run: |
+          mkdir -p project/HelloWorld/app/src/main/java/com/example/helloworld
+
+          cat > project/HelloWorld/settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "HelloWorld"
+          include ':app'
+          EOF
+
+          echo "plugins { id 'com.android.application' version '8.7.3' apply false }" > project/HelloWorld/build.gradle
+
+          cat > project/HelloWorld/gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF
+
+          cat > project/HelloWorld/app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.example.helloworld'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.example.helloworld'
+                  minSdk 23
+                  targetSdk 35
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > project/HelloWorld/app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                  android:label="Hello World"
+                  android:usesCleartextTraffic="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > project/HelloWorld/app/src/main/java/com/example/helloworld/MainActivity.kt <<'EOF'
+          package com.example.helloworld
+
+          import android.app.Activity
+          import android.os.Bundle
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+
+          class MainActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val webView = WebView(this)
+                  webView.webViewClient = WebViewClient()
+                  webView.settings.javaScriptEnabled = true
+                  setContentView(webView)
+                  webView.loadUrl("file:///android_asset/index.html")
+              }
+          }
+          EOF
+
+      - name: Build APK
+        run: |
+          cd project/HelloWorld
+          gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hello-World-APK
+          path: project/HelloWorld/app/build/outputs/apk/debug/app-debug.apk
